@@ -39,15 +39,17 @@ module NumberStation
       --name NAME - Agent name to associate with this pad. Creates subdirectory ~/number_station/pads/NAME/ if --path is not provided
       --path PATH - Directory where the pad file will be created (defaults to current directory, or ~/number_station/pads/NAME/ if --name is provided)
       --numpads NUM - Number of pads to generate (defaults to 500)
-      --length LENGTH - Length of each pad in characters (defaults to 500, rounded up to nearest multiple of 5)
+      --length LENGTH - Message capacity of each page, in bytes (defaults to 500, rounded up to a multiple of 4). Each page also stores 32 authenticator bytes.
 
     If no parameters are passed it will generate 500 one time pads in the current
-    directory of size 500 characters.
+    directory, each able to encrypt 500 bytes.
     
     If --name is provided without --path, the pad will be created in ~/number_station/pads/NAME/
     
-    Note: Pad length is automatically rounded up to the nearest multiple of 5 to ensure
-    proper formatting in 5-character groups.
+    Note: Length is message capacity in bytes. It is rounded up to a multiple of 4
+    so printed keys form even groups of 8 hex characters. Copy the file to the other
+    party before encrypting. Use a separate book for the opposite direction. A page
+    encrypts one message, and the key is then destroyed.
     
     Examples:
       number_station pad create --name Shadow --numpads 1000 --length 1000
@@ -67,15 +69,13 @@ module NumberStation
       agent_name = options[:name]
       
       if pad_path.nil? && agent_name
-        # If name is provided but no path, create agent-specific directory
         pad_path = File.join(Dir.home, "number_station", "pads", agent_name)
-        FileUtils.mkdir_p(pad_path)
+        NumberStation.ensure_private_dir(pad_path)
         NumberStation.log.info "Created pad directory for agent: #{pad_path}"
       end
-      
-      # Pass options (make_otp will use defaults: 500 pads, 500 characters if nil)
-      # Also pass agent_name so it can be used in the filename
-      NumberStation.make_otp(pad_path, options[:length], options[:numpads], agent_name)
+
+      filename = NumberStation.make_otp(pad_path, options[:length], options[:numpads], agent_name)
+      NumberStation.warn_key_copies(filename)
     end
 
     desc "stats [--path PATH]", "Show statistics about one-time pads"
@@ -85,7 +85,7 @@ module NumberStation
     
     For each pad file, shows:
       - Pad filename
-      - Maximum message length (in characters) that can be encrypted
+      - Maximum message length (in bytes) that can be encrypted
       - Number of unconsumed pads remaining
     
     Optional parameters:
@@ -176,7 +176,7 @@ module NumberStation
           else
             puts "  Pad: #{info[:filename]}"
             puts "    ID: #{info[:pad_id]}"
-            puts "    Maximum message length: #{info[:max_message_length]} characters"
+            puts "    Maximum message length: #{info[:max_message_length]} bytes"
             puts "    Total pads: #{info[:total_pads]}"
             puts "    Unconsumed: #{info[:unconsumed_pads]}"
             puts "    Consumed: #{info[:consumed_pads]}"
@@ -689,8 +689,8 @@ module NumberStation
     Parameters:
       --padpath PADPATH - Path to pad file (e.g., ~/number_station/pads/Shadow/Shadow-2026-01-12.json)
     
-    Each pad in the file is converted to groups of 5 characters, separated by spaces.
-    Output saved as FILENAME.asciidoc in the same directory.
+    Each pad in the file is converted to groups of 8 hex characters, separated by spaces.
+    Output saved as FILENAME.asciidoc in the same directory. The file is key material.
     
     Example:
       number_station convert_pad_to_asciidoc --padpath ~/number_station/pads/Shadow/Shadow-2026-01-12.json
@@ -727,10 +727,7 @@ module NumberStation
       pads_hash.sort_by { |k, v| k.to_i }.each do |pad_num, pad_info|
         hex_key = pad_info["key"]
         
-        # Convert hex string to groups of 5 characters, separated by spaces
-        # Remove any existing formatting and group by 5
-        cleaned_hex = hex_key.gsub(/[\s\n\r]/, '')
-        grouped_hex = cleaned_hex.chars.each_slice(5).map(&:join).join(' ')
+        grouped_hex = NumberStation.group_hex(hex_key)
         
         # Add chapter heading for this pad
         asciidoc_content << "== Pad #{pad_num}"
@@ -749,8 +746,9 @@ module NumberStation
       end
       
       # Write AsciiDoc file
-      File.write(output_path, asciidoc_content.join("\n"))
+      NumberStation.atomic_write(output_path, asciidoc_content.join("\n"))
       puts "Generated AsciiDoc file: #{output_path}"
+      NumberStation.warn_key_copies(output_path)
     end
 
     desc "convert_pad_to_latex --padpath PADPATH", "Convert a pad file to LaTeX format"
@@ -760,8 +758,9 @@ module NumberStation
     Parameters:
       --padpath PADPATH - Path to pad file (e.g., ~/number_station/pads/Shadow/Shadow-2026-01-12.json)
     
-    Each pad in the file is converted to groups of 5 characters, separated by spaces.
+    Each pad in the file is converted to groups of 8 hex characters, separated by spaces.
     Pads are arranged in a 2x2 grid (4 pads per page), with each pad taking up one quadrant.
+    The file is key material.
     Output saved as FILENAME.tex in the same directory.
     
     The LaTeX file uses landscape orientation and can be converted to PDF using convert_to_pdf.
@@ -833,8 +832,7 @@ module NumberStation
         if pad_group[0]
           pad_num, pad_info = pad_group[0]
           hex_key = pad_info["key"]
-          cleaned_hex = hex_key.gsub(/[\s\n\r]/, '')
-          grouped_hex = cleaned_hex.chars.each_slice(5).map(&:join).join(' ')
+          grouped_hex = NumberStation.group_hex(hex_key)
           latex_content << "\\textbf{Pad #{pad_num}}\\\\"
           latex_content << "\\begin{lstlisting}"
           latex_content << grouped_hex
@@ -850,8 +848,7 @@ module NumberStation
         if pad_group[1]
           pad_num, pad_info = pad_group[1]
           hex_key = pad_info["key"]
-          cleaned_hex = hex_key.gsub(/[\s\n\r]/, '')
-          grouped_hex = cleaned_hex.chars.each_slice(5).map(&:join).join(' ')
+          grouped_hex = NumberStation.group_hex(hex_key)
           latex_content << "\\textbf{Pad #{pad_num}}\\\\"
           latex_content << "\\begin{lstlisting}"
           latex_content << grouped_hex
@@ -870,8 +867,7 @@ module NumberStation
         if pad_group[2]
           pad_num, pad_info = pad_group[2]
           hex_key = pad_info["key"]
-          cleaned_hex = hex_key.gsub(/[\s\n\r]/, '')
-          grouped_hex = cleaned_hex.chars.each_slice(5).map(&:join).join(' ')
+          grouped_hex = NumberStation.group_hex(hex_key)
           latex_content << "\\textbf{Pad #{pad_num}}\\\\"
           latex_content << "\\begin{lstlisting}"
           latex_content << grouped_hex
@@ -887,8 +883,7 @@ module NumberStation
         if pad_group[3]
           pad_num, pad_info = pad_group[3]
           hex_key = pad_info["key"]
-          cleaned_hex = hex_key.gsub(/[\s\n\r]/, '')
-          grouped_hex = cleaned_hex.chars.each_slice(5).map(&:join).join(' ')
+          grouped_hex = NumberStation.group_hex(hex_key)
           latex_content << "\\textbf{Pad #{pad_num}}\\\\"
           latex_content << "\\begin{lstlisting}"
           latex_content << grouped_hex
@@ -902,8 +897,9 @@ module NumberStation
       latex_content << "\\end{document}"
       
       # Write LaTeX file
-      File.write(output_path, latex_content.join("\n"))
+      NumberStation.atomic_write(output_path, latex_content.join("\n"))
       puts "Generated LaTeX file: #{output_path}"
+      NumberStation.warn_key_copies(output_path)
     end
 
     desc "convert_to_pdf INPUT_FILE", "Convert an AsciiDoc or LaTeX file to PDF"
@@ -954,7 +950,9 @@ module NumberStation
           raise Thor::Error, "PDF conversion failed with exit code #{$?.exitstatus}"
         end
         
+        File.chmod(0o600, output_path) if File.exist?(output_path)
         puts "Generated PDF file: #{output_path}"
+        NumberStation.warn_key_copies(output_path)
       elsif file_ext == '.asciidoc' || file_ext == '.adoc'
         # AsciiDoc file - use asciidoctor-pdf
         unless NumberStation.command?('asciidoctor-pdf')
@@ -970,7 +968,9 @@ module NumberStation
           raise Thor::Error, "PDF conversion failed with exit code #{$?.exitstatus}"
         end
         
+        File.chmod(0o600, output_path) if File.exist?(output_path)
         puts "Generated PDF file: #{output_path}"
+        NumberStation.warn_key_copies(output_path)
       else
         raise Thor::Error, "Unsupported file type: #{file_ext}. Supported types: .asciidoc, .adoc, .tex"
       end
@@ -1070,6 +1070,10 @@ module NumberStation
       --numpad NUMPAD - Pad number (optional, will try to auto-detect if not provided)
       --padpath PADPATH - Path to pad file (optional, will try to auto-detect if not provided)
 
+    The ciphertext is UTF-8 bytes XOR the page, then a one-time HMAC-SHA256 over those
+    bytes. The message header carries the page number, the group count, and the MAC.
+    Encryption destroys that page's key in this pad file.
+
     If --agent is provided, the system will search for the oldest pad with unconsumed pads
     in the agent-specific directory (~/number_station/pads/AGENT/).
     Note: The agent must be active. Encryption will fail if the agent is inactive.
@@ -1126,7 +1130,8 @@ module NumberStation
       # Auto-detect pad if not provided
       if options[:padpath].nil? || options[:numpad].nil?
         agent_name = options[:agent]
-        pad_info = NumberStation.find_next_available_pad(nil, message_data.size, true, agent_name)
+        message_size = NumberStation.plaintext_bytes(message_data).bytesize
+        pad_info = NumberStation.find_next_available_pad(nil, message_size, true, agent_name)
         pad_path = options[:padpath] || pad_info[:pad_path]
         pad_num = options[:numpad] || pad_info[:pad_num]
         
@@ -1145,6 +1150,8 @@ module NumberStation
       unless message_file_path
         puts encrypted
       end
+    rescue ArgumentError => e
+      raise Thor::Error, e.message
     end
 
 
@@ -1155,16 +1162,15 @@ module NumberStation
     Parameters:
       MESSAGE - Encrypted message string to decrypt (if --file is not provided)
       --file FILE - Path to encrypted message file (alternative to passing message as argument)
-      --numpad NUMPAD (optional, will try to auto-detect if not provided)
-      --padpath PADPATH (optional, will try to auto-detect if not provided)
+      --numpad NUMPAD - Page number. Required. Must match the PAGE line in the message.
+      --padpath PADPATH - Path to the pad file. Required.
 
-    If --numpad or --padpath are not specified, the system will attempt to find a matching pad.
-    Note: Auto-detection may be slower as it tries multiple pads.
+    Both --padpath and --numpad are required. A wrong page is not a detectable
+    condition without the authenticator check against a chosen page, so the
+    command will not guess. A matching authenticator destroys that page's key.
     
     Examples:
-      number_station decrypt "a1b2c3d4e5" --padpath ~/number_station/pads/Shadow/Shadow-2024-01-15.json --numpad 0
       number_station decrypt --file encrypted.txt --padpath ~/number_station/pads/Shadow/Shadow-2024-01-15.json --numpad 0
-      number_station decrypt --file encrypted.txt
     DECRYPT_MESSAGE_LONG_DESC
     option :file, type: :string
     option :numpad, type: :string
@@ -1177,6 +1183,10 @@ module NumberStation
       end
       
       ensure_config_loaded
+
+      if options[:padpath].nil? || options[:padpath].to_s.empty? || options[:numpad].nil? || options[:numpad].to_s.empty?
+        raise Thor::Error, "Decrypt requires --padpath and --numpad. Use the page number from the message header."
+      end
       
       # Determine message content: from --file option or from argument
       if options[:file]
@@ -1184,50 +1194,19 @@ module NumberStation
           raise Thor::Error, "File not found: #{options[:file]}"
         end
         message_data = File.read(options[:file])
-        message_file_path = options[:file]  # Store for filename generation
+        message_file_path = options[:file]
       elsif message && !message.empty?
         message_data = message
         message_file_path = nil
       else
         raise Thor::Error, "Either provide an encrypted message string as argument or use --file option"
       end
-      
-      # Auto-detect pad if not provided
-      if options[:padpath].nil? || options[:numpad].nil?
-        # For decryption, we don't require unconsumed pads (can decrypt with consumed pads)
-        # Get cleaned message length for size check
-        cleaned_message = message_data.gsub(/[\s\n\r]/, '')
-        min_length = cleaned_message.length
-        
-        begin
-          pad_info = NumberStation.find_next_available_pad(nil, min_length, false)
-          pad_path = options[:padpath] || pad_info[:pad_path]
-          pad_num = options[:numpad] || pad_info[:pad_num]
-          
-          NumberStation.log.info "Attempting decryption with pad: #{File.basename(pad_path)}, pad number: #{pad_num}"
-        decrypted = NumberStation.decrypt_message(message_data, pad_path, pad_num, message_file_path)
-        NumberStation.log.debug "decrypted_message: #{decrypted}"
-        
-        # Output decrypted message to stdout if decrypting from string
-        unless message_file_path
-          puts decrypted
-        end
-        rescue ArgumentError, StandardError => e
-          NumberStation.log.error "Failed to decrypt with auto-detected pad: #{e.message}"
-          NumberStation.log.error "Please specify --padpath and --numpad explicitly for accurate decryption"
-          raise
-        end
-      else
-        pad_path = options[:padpath]
-        pad_num = options[:numpad]
-        decrypted = NumberStation.decrypt_message(message_data, pad_path, pad_num, message_file_path)
-        NumberStation.log.debug "decrypted_message: #{decrypted}"
-        
-        # Output decrypted message to stdout if decrypting from string
-        unless message_file_path
-          puts decrypted
-        end
-      end
+
+      decrypted = NumberStation.decrypt_message(message_data, options[:padpath], options[:numpad], message_file_path)
+      NumberStation.log.debug "decrypted_message: #{decrypted}"
+      puts decrypted unless message_file_path
+    rescue ArgumentError => e
+      raise Thor::Error, e.message
     end
 
 
