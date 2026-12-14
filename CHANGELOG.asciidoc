@@ -1,5 +1,10 @@
 = Changelog
 
+== 0.6.1
+
+A Fedora 45 dev image is included for Bazzite and other OSTree systems.
+It provides RVM, Ruby 4.0, Ruby 3.4, and Bundler. The README explains how to build and run it.
+
 == 0.6.0
 
 Encryption now uses the UTF-8 bytes of the message and a one-time HMAC-SHA256.

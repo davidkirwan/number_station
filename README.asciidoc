@@ -177,6 +177,37 @@ number_station espeak XML_FILE
 
 Plays the XML file using espeak with GLaDOS voice settings.
 
+=== Development ===
+
+`Containerfile` builds a Fedora 45 image with RVM, Ruby 4.0, Ruby 3.4, and Bundler. Ruby 4.0 is the default. The image is for Bazzite and other OSTree systems, where packages are not installed on the host. The checkout is mounted at `/work` when the container runs.
+
+The first build compiles both Rubies, so it takes a while. Later builds reuse the image.
+
+[source,bash]
+----
+podman build -t number-station-dev -f Containerfile .
+podman run --rm -it -v "$PWD":/work:Z -w /work number-station-dev
+----
+
+Inside the shell:
+
+[source,bash]
+----
+ruby -v
+rvm list
+bundle install
+bundle exec rake test
+----
+
+`:Z` lets Podman read the checkout under SELinux. With rootless Podman, files written into the mount stay owned by you. When you are finished with the container, put the home labels back:
+
+[source,bash]
+----
+restorecon -RF .
+----
+
+Ruby 3.4 is installed beside the default. Use it for one command with `rvm 3.4 do`, or switch the shell with `rvm use 3.4`.
+
 === Contributing ===
 Contributions are welcome, please fork the repo, create a branch, add your code, and make a PR
 against master on this repo. For more information see _CONTRIBUTING.asciidoc_
