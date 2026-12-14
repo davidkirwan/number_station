@@ -37,6 +37,11 @@ Bundler::GemHelper.install_tasks
 
 task :default => :menu
 
+desc "Run one-time pad tests"
+task :test do
+  ruby "test/otp_test.rb"
+end
+
 desc "Show available rake tasks"
 task :menu do
   puts <<-MSG

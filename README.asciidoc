@@ -69,7 +69,7 @@ number_station pad create [--name AGENT] [--numpads NUM] [--length LENGTH]
 ----
 
 If `--name` is provided, creates pad in `~/number_station/pads/AGENT/` directory.
-Defaults: 500 pads, 500 characters. Pad length is automatically rounded up to the nearest multiple of 5.
+Defaults: 500 pages, each able to encrypt 500 bytes. Length is rounded up to a multiple of 4 bytes. Every page stores 32 extra bytes used as a one-time authenticator. After a page is used for encryption or a successful decryption, its key is removed from that file. Copy the book to the other party before use, and keep a separate book for the opposite direction.
 
 *View pad statistics:*
 
@@ -88,7 +88,7 @@ number_station convert_pad_to_asciidoc --padpath PAD_FILE
 ----
 
 Converts a pad file to AsciiDoc format with each pad as a chapter. Output saved as `FILENAME.asciidoc`.
-Pads are formatted in groups of 5 characters with page breaks after every 2nd pad.
+Pads are formatted in groups of 8 hex characters with page breaks after every 2nd pad. The file is key material.
 
 *Convert pad to LaTeX:*
 
@@ -98,7 +98,7 @@ number_station convert_pad_to_latex --padpath PAD_FILE
 ----
 
 Converts a pad file to LaTeX format with landscape orientation. Output saved as `FILENAME.tex`.
-Pads are formatted in groups of 5 characters, arranged in a 2x2 grid (4 pads per page), with each pad taking up one quadrant of the page.
+Pads are formatted in groups of 8 hex characters, arranged in a 2x2 grid (4 pads per page), with each pad taking up one quadrant of the page. The file is key material.
 
 *Convert to PDF:*
 
@@ -127,12 +127,16 @@ number_station encrypt [MESSAGE] [--file FILE] [--agent AGENT] [--padpath PADPAT
 If `--agent` is provided, searches for oldest pad in agent-specific directory.
 Only active agents can encrypt messages.
 
+Encryption XORs the UTF-8 bytes of the message with the page and appends a one-time HMAC-SHA256. The output starts with the page number and a group count. That page's key is then destroyed in the pad file.
+
 *Decrypt:*
 
 [source,bash]
 ----
-number_station decrypt [MESSAGE] [--file FILE] [--padpath PADPATH] [--numpad NUMPAD]
+number_station decrypt [MESSAGE] --file FILE --padpath PADPATH --numpad NUMPAD
 ----
+
+`--padpath` and `--numpad` are required. `--numpad` must match the `PAGE` line in the message. A valid authenticator destroys that page's key in this copy of the book.
 
 ==== Phonetic Conversion ====
 
