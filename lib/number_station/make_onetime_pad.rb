@@ -22,6 +22,8 @@ require "securerandom"
 require "json"
 require "time"
 require "date"
+require "number_station/otp"
+require "number_station/pad_io"
 
 module NumberStation
   def self.make_otp(pad_path, length, num_pads, agent_name = nil)
@@ -29,8 +31,9 @@ module NumberStation
     len = length || 500
     num = num_pads || 500
 
-    # Round length up to nearest multiple of 5
-    len = round_up_to_multiple_of_5(len.to_i)
+    # Message capacity in bytes. Rounded so printed hex groups of 8 stay aligned.
+    # Each stored page is this many bytes plus MAC_BYTES for the authenticator.
+    len = round_up_to_multiple_of_4(len.to_i)
 
     # Generate date-based filename with uniqueness component
     date_str = Date.today.strftime("%Y-%m-%d")
@@ -53,40 +56,43 @@ module NumberStation
     # Generate a unique pad_id for internal use (using epoch timestamp + random)
     pad_id = generate_pad_id
 
+    raise ArgumentError, "Number of pads must be positive" if num.to_i <= 0
+
     pads = generate_pads(num.to_i, len)
     pad_data = {
       id: pad_id,
+      message_capacity: len,
+      mac_bytes: MAC_BYTES,
       pads: pads
     }
 
-    File.write(filename, pad_data.to_json)
+    atomic_write(filename, pad_data.to_json)
     NumberStation.log.debug "Created one-time pad: #{filename}"
     filename
   end
 
   private
 
-  def self.round_up_to_multiple_of_5(number)
-    # Round up to nearest multiple of 5
-    # Examples: 3 -> 5, 7 -> 10, 12 -> 15, 15 -> 15, 500 -> 500
-    ((number + 4) / 5) * 5
+  def self.round_up_to_multiple_of_4(number)
+    raise ArgumentError, "Pad length must be positive" if number <= 0
+    ((number + 3) / 4) * 4
   end
 
   def self.generate_pad_id
-    # Generate a unique ID using epoch timestamp and random component
-    # This ensures uniqueness even if multiple pads are created in the same second
-    "#{Time.now.to_i}-#{rand(1000..9999)}"
+    "#{Time.now.to_i}-#{SecureRandom.hex(4)}"
   end
 
   def self.generate_pads(num_pads, length)
+    key_bytes = length + MAC_BYTES
     pads = {}
     0.upto(num_pads - 1) do |i|
-      pads[i] = {
-        "key" => SecureRandom.hex(length),
+      pads[i.to_s] = {
+        "key" => SecureRandom.hex(key_bytes),
         "epoch_date" => nil,
         "consumed" => false
       }
     end
     pads
   end
+  private_class_method :round_up_to_multiple_of_4, :generate_pad_id, :generate_pads
 end

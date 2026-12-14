@@ -20,6 +20,7 @@
 =end
 
 require "json"
+require "number_station/otp"
 
 module NumberStation
   def self.examine_pads(pads_directory = nil)
@@ -102,12 +103,11 @@ module NumberStation
       
       # Find first pad (unconsumed if require_unconsumed is true)
       pads_hash.each do |pad_num_str, pad|
+        next if pad["key"].to_s.strip.empty?
         next if require_unconsumed && pad["consumed"]
-        
-        # Check if pad is long enough if min_length is specified
-        if min_length
-          pad_key_length = pad["key"].length / 2  # Convert hex length to byte length
-          next if pad_key_length < min_length
+
+        if min_length && page_capacity(pad_data, pad) < min_length
+          next
         end
         
         return {
@@ -143,11 +143,9 @@ module NumberStation
       }
     end
     
-    # Get max message length from first pad's key length
-    # Key is hex string, so bytes = hex_length / 2
-    # Max message length in characters equals pad length in bytes
-    first_pad_key = pads_hash.values.first["key"]
-    max_message_length = first_pad_key.length / 2
+    # Message capacity in bytes. Taken from the book metadata when present so a
+    # destroyed page does not make the whole book look shorter than it is.
+    max_message_length = book_capacity(pad_data)
     
     # Count unconsumed pads
     unconsumed_count = pads_hash.values.count { |pad| !pad["consumed"] }
