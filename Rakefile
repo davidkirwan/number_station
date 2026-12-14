@@ -37,9 +37,9 @@ Bundler::GemHelper.install_tasks
 
 task :default => :menu
 
-desc "Run one-time pad tests"
+desc "Run tests"
 task :test do
-  ruby "test/otp_test.rb"
+  Dir["test/*_test.rb"].sort.each { |file| ruby file }
 end
 
 desc "Show available rake tasks"
@@ -47,6 +47,7 @@ task :menu do
   puts <<-MSG
 Available tasks:
 
+  rake test       # Run the test files
   rake build      # Build number_station-x.x.x.gem into the pkg directory
   rake install    # Build and install number_station-x.x.x.gem into system gems
   rake release    # Create tag vx.x.x and build and push number_station-x.x.x.gem to http://rubygems.org/
@@ -76,10 +77,14 @@ task :validate do
   
   begin
     spec = Gem::Specification.load('number_station.gemspec')
+    spec.validate
     puts "✓ Gemspec is valid"
     puts "  Name: #{spec.name}"
     puts "  Version: #{spec.version}"
+    puts "  License: #{spec.license}"
+    puts "  Required Ruby: #{spec.required_ruby_version}"
     puts "  Dependencies: #{spec.dependencies.map(&:name).join(', ')}"
+    puts "  Files: #{spec.files.size}"
   rescue => e
     puts "✗ Gemspec validation failed: #{e.message}"
     exit 1

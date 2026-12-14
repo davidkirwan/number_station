@@ -22,6 +22,7 @@
 require 'yaml'
 require 'fileutils'
 require 'date'
+require 'number_station/resources'
 
 module NumberStation
   class ConfigReader
@@ -41,13 +42,12 @@ module NumberStation
     end
 
     def self.default_config_path
-      yaml_path = File.join(File.dirname(__FILE__), "../../resources/conf.yaml")
-      json_path = File.join(File.dirname(__FILE__), "../../resources/conf.json")
-      
-      # Prefer YAML, but support JSON for backward compatibility
+      yaml_path = NumberStation.resource_path("conf.yaml")
+      json_path = NumberStation.resource_path("conf.json")
+
       return yaml_path if File.exist?(yaml_path)
       return json_path if File.exist?(json_path)
-      yaml_path  # Default to YAML path
+      yaml_path
     end
 
     def self.load_config(config_path)

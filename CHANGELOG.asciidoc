@@ -1,0 +1,13 @@
+= Changelog
+
+== 0.6.0
+
+Encryption now uses the UTF-8 bytes of the message and a one-time HMAC-SHA256.
+Decrypt requires `--padpath` and `--numpad`. A page key is destroyed after a successful encrypt or decrypt.
+Ciphertext written by 0.5.0 and earlier does not decrypt.
+
+The gemspec declares Ruby 3.2 or newer, the SPDX license `GPL-3.0-or-later`, and an explicit file list.
+
+== 0.5.0
+
+Released from git history before this changelog existed.

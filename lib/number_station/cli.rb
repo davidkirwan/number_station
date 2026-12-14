@@ -1315,39 +1315,13 @@ module NumberStation
     end
 
     def find_config_template
-      # Try multiple possible locations
-      possible_paths = [
-        File.expand_path(File.join(File.dirname(__FILE__), "../../resources/conf.yaml")),
-        File.expand_path(File.join(File.dirname(__FILE__), "../../../resources/conf.yaml"))
-      ]
-      
-      # Try gem datadir if available
-      begin
-        gem_path = File.join(Gem.datadir('number_station'), 'conf.yaml')
-        possible_paths << gem_path if gem_path
-      rescue
-        # Gem.datadir not available, skip
-      end
-      
-      possible_paths.find { |path| path && File.exist?(path) }
+      path = NumberStation.resource_path("conf.yaml")
+      path if File.exist?(path)
     end
 
     def find_resource_file(filename)
-      # Try multiple possible locations for resource files
-      possible_paths = [
-        File.expand_path(File.join(File.dirname(__FILE__), "../../resources/#{filename}")),
-        File.expand_path(File.join(File.dirname(__FILE__), "../../../resources/#{filename}"))
-      ]
-      
-      # Try gem datadir if available
-      begin
-        gem_path = File.join(Gem.datadir('number_station'), filename)
-        possible_paths << gem_path if gem_path
-      rescue
-        # Gem.datadir not available, skip
-      end
-      
-      possible_paths.find { |path| path && File.exist?(path) }
+      path = NumberStation.resource_path(filename)
+      path if File.exist?(path)
     end
 
     def copy_message_template_files(target_path)
