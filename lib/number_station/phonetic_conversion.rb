@@ -19,6 +19,8 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 =end
 
+require "number_station/otp"
+
 module NumberStation
 
   ALPHABET = {
@@ -110,18 +112,38 @@ module NumberStation
 
   def self.to_phonetic(file_name)
     raw_message = File.read(file_name)
-    # Remove all whitespace from input
+    if raw_message.lstrip.start_with?("PAGE ")
+      return armored_to_phonetic(raw_message)
+    end
+
     cleaned_message = raw_message.gsub(/[\s\n\r]/, '')
-    
-    # Process in groups of 5 characters
-    groups = cleaned_message.chars.each_slice(5).map do |group|
-      # Convert each character in the group to phonetic
+    groups = cleaned_message.chars.each_slice(HEX_GROUP).map do |group|
       group.map { |char| lookup_phonetic(char) }.compact.join(' ')
     end
-    
-    # Join groups with double space for readability
     groups.join('  ')
   end
+
+  def self.armored_to_phonetic(raw_message)
+    page, ciphertext, mac = parse_armored(raw_message)
+    ciphertext_groups = group_hex(bytes_to_hex(ciphertext)).split(" ")
+    mac_groups = group_hex(bytes_to_hex(mac)).split(" ")
+    [
+      "page #{speak_token(page)}",
+      "groups #{speak_token(ciphertext_groups.size.to_s)}",
+      speak_groups(ciphertext_groups),
+      "mac",
+      speak_groups(mac_groups)
+    ].join("\n")
+  end
+
+  def self.speak_token(text)
+    text.chars.map { |char| lookup_phonetic(char) || char }.join(" ")
+  end
+
+  def self.speak_groups(groups)
+    groups.map { |group| speak_token(group) }.join("  ")
+  end
+  private_class_method :armored_to_phonetic, :speak_token, :speak_groups
 
 
 end
