@@ -20,6 +20,8 @@
 =end
 require 'json'
 require 'logger'
+require 'number_station/otp'
+require 'number_station/pad_io'
 require 'number_station/cli'
 require 'number_station/config_reader'
 require 'number_station/encrypt_message'
