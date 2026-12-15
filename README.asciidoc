@@ -206,17 +206,16 @@ Ruby 3.4 is installed beside the default. Use it for one command with `rvm 3.4 d
 
 `number_station-mcp` listens for Streamable HTTP at `/mcp`. Logs are written to standard error. `conf.yaml` in the station directory supplies the agents, the log level, and `server.host` / `server.port` when those fields are set. `--host` and `--port` override the file. With neither the file nor the flags, the listener uses `127.0.0.1` and port `8080`. `NUMBER_STATION_HOME` selects the station directory, and the tools refuse paths outside it. `--stdio` speaks JSON-RPC on standard input and standard output.
 
-Gems installed in a `--rm` container disappear with it. `make bundle` keeps them on the `number-station-gems` volume. `make mcp` creates `$HOME/number_station` when it is missing, mode `0700`, and publishes the server on `127.0.0.1`. The process inside the container binds `0.0.0.0` so that published port can reach it. `PORT` selects the host and container port. The default is `8080`.
+Gems installed in a `--rm` container disappear with it. `make bundle` keeps them on the `number-station-gems` volume. `make mcp` creates `$HOME/number_station` when it is missing, mode `0700`, and publishes the server on `127.0.0.1`. The process inside the container binds `0.0.0.0` so that published port can reach it. `PORT` selects the host and container port. The default is `7777`.
 
 [source,bash]
 ----
 make mcp
-make mcp PORT=7777
 ----
 
-The Bundler note about running as root is a warning from the image. With rootless Podman that user is you, and the install still completes. Create `conf.yaml` once from the dev shell with `number_station create_config` before calling tools. The sample config sets `server.host` to `0.0.0.0` and `server.port` to `8080`, which is the same bind the command above passes explicitly.
+The Bundler note about running as root is a warning from the image. With rootless Podman that user is you, and the install still completes. Create `conf.yaml` once from the dev shell with `number_station create_config` before calling tools. `make mcp` passes `--host 0.0.0.0` and `--port 7777`, which override `server.host` and `server.port` in that file.
 
-Inside the container, `0.0.0.0` is what makes the published port reach the process. On the host, publish that port to `127.0.0.1` only. The listener has no authentication. `issue_book`, `encrypt`, `decrypt`, `encrypt_for_agent`, `decrypt_from_agent`, and `export_book` write or destroy key material. Clients on this machine use `http://127.0.0.1:8080/mcp`. With `make mcp PORT=7777`, that URL is `http://127.0.0.1:7777/mcp`.
+Inside the container, `0.0.0.0` is what makes the published port reach the process. On the host, publish that port to `127.0.0.1` only. The listener has no authentication. `issue_book`, `encrypt`, `decrypt`, `encrypt_for_agent`, `decrypt_from_agent`, and `export_book` write or destroy key material. Clients on this machine use `http://127.0.0.1:7777/mcp`.
 
 For a stdio client, `make mcp-stdio` keeps standard input open and does not publish a port.
 

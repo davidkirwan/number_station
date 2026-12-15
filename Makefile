@@ -1,9 +1,9 @@
 # Host-side tasks for number_station. Ruby runs in the dev image.
-# make mcp PORT=7777
+# make mcp
 # make test
 
 IMAGE ?= localhost/number-station-dev:latest
-PORT ?= 8080
+PORT ?= 7777
 BIND ?= 0.0.0.0
 STATION ?= $(HOME)/number_station
 GEM_VOLUME ?= number-station-gems
