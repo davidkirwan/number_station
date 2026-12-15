@@ -175,6 +175,51 @@ class OtpTest < Minitest::Test
     end
   end
 
+  def test_failed_ciphertext_write_leaves_the_page
+    path = book(length: 32, pages: 1)
+    before = File.binread(path)
+    blocker = File.join(@dir, "blocked")
+    File.write(blocker, "x")
+
+    assert_raises(SystemCallError) do
+      NumberStation.encrypt_message("secret", path, "0", output_path: File.join(blocker, "out.txt"))
+    end
+
+    assert_equal before, File.binread(path)
+    assert_equal false, page(path, "0")["consumed"]
+  end
+
+  def test_failed_plaintext_write_leaves_the_page
+    path = book(length: 32, pages: 1)
+    copy = receiver_copy(path)
+    ciphertext = NumberStation.encrypt_message("secret", path, "0", nil)
+    before = File.binread(copy)
+    blocker = File.join(@dir, "blocked-plain")
+    File.write(blocker, "x")
+
+    assert_raises(SystemCallError) do
+      NumberStation.decrypt_message(ciphertext, copy, "0", output_path: File.join(blocker, "out.txt"))
+    end
+
+    assert_equal before, File.binread(copy)
+    assert_equal false, page(copy, "0")["consumed"]
+  end
+
+  def test_invalid_utf8_after_a_matching_mac_leaves_the_page
+    path = book(length: 32, pages: 1)
+    enc_key, mac_key = NumberStation.split_key(page(path, "0")["key"])
+    cipher = NumberStation.xor_bytes("\xff".b, enc_key)
+    armored = NumberStation.format_armored(0, cipher, NumberStation.authenticator(mac_key, cipher))
+    before = File.binread(path)
+
+    error = assert_raises(ArgumentError) do
+      NumberStation.decrypt_message(armored, path, "0", nil)
+    end
+
+    assert_match(/left unchanged/, error.message)
+    assert_equal before, File.binread(path)
+  end
+
   def book(length:, pages:)
     NumberStation.make_otp(@dir, length, pages, "Agent")
   end

@@ -5,13 +5,10 @@
 # the image. Container root is the right user for rootless Podman: files
 # written into the mounted repo stay owned by you.
 #
-#   podman build -t number-station-dev -f Containerfile .
-#   podman run --rm -it -v "$PWD":/work:Z -w /work number-station-dev
-#
-#   ruby -v
-#   rvm list
-#   bundle install
-#   bundle exec rake test
+# Host commands are in the Makefile. make image builds this file.
+# make test, make shell, and make mcp run it. Podman mounts use :z.
+# make mcp publishes 127.0.0.1 only and binds 0.0.0.0 inside the
+# container. make mcp-stdio speaks JSON-RPC on standard input.
 #
 # Ruby 4.0 is the default. Ruby 3.4 is installed beside it. RVM's bare
 # name "ruby" is pinned to 3.4.1, which does not compile against Fedora

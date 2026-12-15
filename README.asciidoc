@@ -22,7 +22,7 @@ Create the initial configuration:
 number_station create_config
 ----
 
-This creates `~/number_station/conf.yaml` and copies template files (`intro_message.txt`, `outro_message.txt`, `repeat_message.txt`) to the same directory.
+This creates `~/number_station/conf.yaml` and copies template files (`intro_message.txt`, `outro_message.txt`, `repeat_message.txt`) to the same directory. Agent books are stored beside that config, one directory per agent: `~/number_station/pads/AGENT/`.
 
 ==== Agent Management ====
 
@@ -39,9 +39,11 @@ number_station agents create NAME [--location LOCATION] [--handler HANDLER]
 
 [source,bash]
 ----
-number_station agents activate NAME [--start-date DATE]
+number_station agents activate NAME [--start-date DATE] [--end-date DATE]
 number_station agents deactivate NAME [--end-date DATE]
 ----
+
+`agents activate` keeps the agent active. `--end-date` is the renewal date, written as `YYYY-MM-DD`, on or after the start date. Omit `--end-date` to clear a previous end date. `agents deactivate` is what sets the agent inactive.
 
 *Update handler codeword:*
 
@@ -61,59 +63,57 @@ number_station agents stats             # Detailed statistics
 
 ==== One-Time Pads ====
 
-*Create pads:*
+Each agent has a directory under the pads root. `--name AGENT` creates the directory and names the book `AGENT-YYYY-MM-DD.json`.
+
+[source]
+----
+~/number_station/pads/Shadow/Shadow-2026-12-15.json
+----
+
+`--path` chooses a different directory. With no `--name` and no `--path`, the book is written in the current directory as `one_time_pad-YYYY-MM-DD.json`.
+
+A book holds 500 pages unless `--numpads` is set. Each page encrypts 500 bytes unless `--length` is set. The length is rounded up to a multiple of 4, and each page stores 32 extra bytes for the authenticator. `number_station pad stats` lists the books under `~/number_station/pads/` and how many pages are still unused. `--path` checks another directory.
+
+*Issue a book to an agent:*
+
+Create the agent, activate them, and generate the book in their directory. Activating is required before `encrypt --agent`.
 
 [source,bash]
 ----
-number_station pad create [--name AGENT] [--numpads NUM] [--length LENGTH]
+number_station agents create Shadow --location "Berlin" --handler "NIGHTFALL"
+number_station agents activate Shadow
+number_station pad create --name Shadow
 ----
 
-If `--name` is provided, creates pad in `~/number_station/pads/AGENT/` directory.
-Defaults: 500 pages, each able to encrypt 500 bytes. Length is rounded up to a multiple of 4 bytes. Every page stores 32 extra bytes used as a one-time authenticator. After a page is used for encryption or a successful decryption, its key is removed from that file. Copy the book to the other party before use, and keep a separate book for the opposite direction.
-
-*View pad statistics:*
+That writes `~/number_station/pads/Shadow/Shadow-YYYY-MM-DD.json`. This file is the station's sender book. Make the agent's copy before any page is used:
 
 [source,bash]
 ----
-number_station pad stats [--path PATH]
+cp ~/number_station/pads/Shadow/Shadow-YYYY-MM-DD.json \
+   ~/number_station/pads/Shadow/Shadow-YYYY-MM-DD.agent.json
 ----
 
-Shows pad statistics grouped by agent, including unconsumed pad counts.
+Deliver `Shadow-YYYY-MM-DD.agent.json`. The station keeps `Shadow-YYYY-MM-DD.json`. The two files start byte-identical. Each page carries one message in one direction, and using it destroys that page in that file only.
 
-*Convert pad to AsciiDoc:*
+The station encrypts outbound traffic with the sender file. The agent decrypts that page on the delivered copy. A reply uses a still-unused page on the agent's copy, and the station decrypts it with the same page of the sender file. A page already spent on either copy cannot carry another message. The date in the filename is the station process date. The MCP `issue_book` tool writes both files before either page is used. The `cp` above is that same step from the command line.
+
+To hand over paper instead of the JSON file, render the same book and deliver the PDF. The rendered file is the same key material as the JSON.
 
 [source,bash]
 ----
-number_station convert_pad_to_asciidoc --padpath PAD_FILE
+number_station convert_pad_to_asciidoc --padpath ~/number_station/pads/Shadow/Shadow-YYYY-MM-DD.json
+number_station convert_to_pdf ~/number_station/pads/Shadow/Shadow-YYYY-MM-DD.asciidoc
 ----
 
-Converts a pad file to AsciiDoc format with each pad as a chapter. Output saved as `FILENAME.asciidoc`.
-Pads are formatted in groups of 8 hex characters with page breaks after every 2nd pad. The file is key material.
+AsciiDoc output is `FILENAME.asciidoc` beside the book. Each page is a chapter, in groups of 8 hex characters, with a page break after every second page. `convert_to_pdf` reads `.asciidoc`, `.adoc`, or `.tex` and writes `FILENAME.pdf` in the same directory. AsciiDoc needs the `asciidoctor-pdf` gem. LaTeX needs `pdflatex`.
 
-*Convert pad to LaTeX:*
+A LaTeX export uses landscape pages, four pads to a page:
 
 [source,bash]
 ----
-number_station convert_pad_to_latex --padpath PAD_FILE
+number_station convert_pad_to_latex --padpath ~/number_station/pads/Shadow/Shadow-YYYY-MM-DD.json
+number_station convert_to_pdf ~/number_station/pads/Shadow/Shadow-YYYY-MM-DD.tex
 ----
-
-Converts a pad file to LaTeX format with landscape orientation. Output saved as `FILENAME.tex`.
-Pads are formatted in groups of 8 hex characters, arranged in a 2x2 grid (4 pads per page), with each pad taking up one quadrant of the page. The file is key material.
-
-*Convert to PDF:*
-
-[source,bash]
-----
-number_station convert_to_pdf INPUT_FILE
-----
-
-Converts an AsciiDoc (`.asciidoc` or `.adoc`) or LaTeX (`.tex`) file to PDF.
-+
-For AsciiDoc files: Uses asciidoctor-pdf. Requires asciidoctor-pdf gem to be installed.
-+
-For LaTeX files: Uses pdflatex. Requires a LaTeX distribution (e.g., texlive) to be installed.
-+
-Output saved as `FILENAME.pdf` in the same directory.
 
 ==== Message Encryption/Decryption ====
 
@@ -179,27 +179,21 @@ Plays the XML file using espeak with GLaDOS voice settings.
 
 === Development ===
 
-`Containerfile` builds a Fedora 45 image with RVM, Ruby 4.0, Ruby 3.4, and Bundler. Ruby 4.0 is the default. The image is for Bazzite and other OSTree systems, where packages are not installed on the host. The checkout is mounted at `/work` when the container runs.
+`Containerfile` builds a Fedora 45 image with RVM, Ruby 4.0, Ruby 3.4, and Bundler. Ruby 4.0 is the default. The image is for Bazzite and other OSTree systems, where packages are not installed on the host. Run the commands below from this repository. `$PWD` is the checkout, and the container mounts it at `/work`. Podman refuses a relabel suffix on a home directory such as `/home/david`. The suffix on these mounts is `:z`, a shared label, so the server and a one-off command can both read the checkout and the station directory.
 
-The first build compiles both Rubies, so it takes a while. Later builds reuse the image.
-
-[source,bash]
-----
-podman build -t number-station-dev -f Containerfile .
-podman run --rm -it -v "$PWD":/work:Z -w /work number-station-dev
-----
-
-Inside the shell:
+The first build compiles both Rubies, so it takes a while. Later builds reuse the image. From this repository the Makefile runs those steps in the image:
 
 [source,bash]
 ----
-ruby -v
-rvm list
-bundle install
-bundle exec rake test
+make image
+make bundle
+make test
+make shell
 ----
 
-`:Z` lets Podman read the checkout under SELinux. With rootless Podman, files written into the mount stay owned by you. When you are finished with the container, put the home labels back:
+`make` with no target prints the full list. Packaging commands are `make version`, `make validate`, `make build`, `make install`, `make clean`, and `make console`. `make release` checks for a clean tree and for RubyGems credentials (`~/.gem/credentials` or `GEM_HOST_API_KEY`), then tags this version, pushes the tag, and pushes the gem.
+
+`:z` lets Podman read the checkout under SELinux. With rootless Podman, files written into the mount stay owned by you. When you are finished with the container, put the home labels back:
 
 [source,bash]
 ----
@@ -207,6 +201,37 @@ restorecon -RF .
 ----
 
 Ruby 3.4 is installed beside the default. Use it for one command with `rvm 3.4 do`, or switch the shell with `rvm use 3.4`.
+
+==== MCP server ====
+
+`number_station-mcp` listens for Streamable HTTP at `/mcp`. Logs are written to standard error. `conf.yaml` in the station directory supplies the agents, the log level, and `server.host` / `server.port` when those fields are set. `--host` and `--port` override the file. With neither the file nor the flags, the listener uses `127.0.0.1` and port `8080`. `NUMBER_STATION_HOME` selects the station directory, and the tools refuse paths outside it. `--stdio` speaks JSON-RPC on standard input and standard output.
+
+Gems installed in a `--rm` container disappear with it. `make bundle` keeps them on the `number-station-gems` volume. `make mcp` creates `$HOME/number_station` when it is missing, mode `0700`, and publishes the server on `127.0.0.1`. The process inside the container binds `0.0.0.0` so that published port can reach it. `PORT` selects the host and container port. The default is `8080`.
+
+[source,bash]
+----
+make mcp
+make mcp PORT=7777
+----
+
+The Bundler note about running as root is a warning from the image. With rootless Podman that user is you, and the install still completes. Create `conf.yaml` once from the dev shell with `number_station create_config` before calling tools. The sample config sets `server.host` to `0.0.0.0` and `server.port` to `8080`, which is the same bind the command above passes explicitly.
+
+Inside the container, `0.0.0.0` is what makes the published port reach the process. On the host, publish that port to `127.0.0.1` only. The listener has no authentication. `issue_book`, `encrypt`, `decrypt`, `encrypt_for_agent`, `decrypt_from_agent`, and `export_book` write or destroy key material. Clients on this machine use `http://127.0.0.1:8080/mcp`. With `make mcp PORT=7777`, that URL is `http://127.0.0.1:7777/mcp`.
+
+For a stdio client, `make mcp-stdio` keeps standard input open and does not publish a port.
+
+That process stays quiet on standard output until a client writes JSON-RPC to it.
+
+`:z` lets Podman read the mounted directories under SELinux. After `make mcp` has stopped, put the home labels back on the checkout and the station directory:
+
+[source,bash]
+----
+restorecon -RF . "$HOME/number_station"
+----
+
+The tools are `station_clock`, `list_agents`, `pad_stats`, `create_agent`, `activate_agent`, `issue_book`, `encrypt`, `decrypt`, `encrypt_for_agent`, `decrypt_from_agent`, and `export_book`. Results contain paths, page numbers, counts, and message text. Page keys and handler codewords stay in the station files.
+
+`station_clock` reports the process date used for book filenames and for a default start date. `activate_agent` keeps the agent active. Omit `end_date` to clear it, or pass a `YYYY-MM-DD` renewal date on or after the start date. The sender book stays at the station: outbound traffic is encrypted with it, and inbound traffic is decrypted with it. The `.agent.json` file is the copy delivered to the agent. `pad_stats` lists both copies, with a `role` of `sender` or `agent` and the unused page numbers. `encrypt_for_agent` picks the oldest sender book and its first unused page. `decrypt_from_agent` reads the `PAGE` line and tries unused pages on the sender books only. `issue_book` writes both files before either page is used.
 
 === Contributing ===
 Contributions are welcome, please fork the repo, create a branch, add your code, and make a PR

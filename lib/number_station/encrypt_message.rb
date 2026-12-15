@@ -21,14 +21,15 @@
 
 require "number_station/otp"
 require "number_station/pad_io"
+require "number_station/paths"
 
 module NumberStation
-  def self.encrypt_message(message, pad_path, pad_num, message_file_path = nil)
+  def self.encrypt_message(message, pad_path, pad_num, message_file_path = nil, output_path: nil)
     pad_num = normalize_pad_num(pad_num)
     message_bytes = plaintext_bytes(message)
     NumberStation.log.debug "message length: #{message_bytes.bytesize}"
 
-    armored = update_pad(pad_path) do |pad_data|
+    update_pad(pad_path) do |pad_data|
       page = fetch_page(pad_data, pad_num)
       refuse_unused_key(page, pad_num)
       refuse_consumed_page(page, pad_num)
@@ -38,44 +39,42 @@ module NumberStation
       end
       ciphertext = xor_bytes(message_bytes, enc_key)
       mac = authenticator(mac_key, ciphertext)
+      armored = format_armored(pad_num, ciphertext, mac)
+      write_encrypted_file(pad_path, pad_num, armored, message_file_path, output_path: output_path)
       retire_page(page)
-      format_armored(pad_num, ciphertext, mac)
+      armored
     end
-
-    begin
-      write_encrypted_file(pad_path, pad_num, armored, message_file_path)
-    rescue StandardError => e
-      NumberStation.log.error "Page #{pad_num} was destroyed but writing the ciphertext failed: #{e.message}"
-      NumberStation.log.error armored
-      raise
-    end
-    armored
   end
 
-  def self.write_encrypted_file(pad_path, pad_num, encrypted_content, message_file_path = nil)
-    agent_name = extract_agent_name_from_path(pad_path)
-    pad_basename = File.basename(pad_path, ".json")
-    filename = if agent_name && !agent_name.empty?
-      "#{agent_name}_#{pad_basename}_pad#{pad_num}_encrypted.txt"
-    else
-      "#{pad_basename}_pad#{pad_num}_encrypted.txt"
-    end
+  def self.write_encrypted_file(pad_path, pad_num, encrypted_content, message_file_path = nil, output_path: nil)
+    destination = output_path || encrypted_filename(pad_path, pad_num)
 
-    if message_file_path
-      NumberStation.log.info "Writing encrypted message to file #{filename}"
-      atomic_write(filename, encrypted_content)
+    if message_file_path || output_path
+      NumberStation.log.info "Writing encrypted message to file #{destination}"
+      atomic_write(destination, encrypted_content)
     else
-      NumberStation.log.debug "Encrypted message (not saving to file): #{filename}"
+      NumberStation.log.debug "Encrypted message (not saving to file): #{destination}"
     end
-    filename
+    destination
   rescue StandardError => e
     NumberStation.log.error "Failed to write encrypted file: #{e.message}"
     raise
   end
 
+  def self.encrypted_filename(pad_path, pad_num)
+    agent_name = extract_agent_name_from_path(pad_path)
+    pad_basename = File.basename(pad_path, ".json")
+    if agent_name && !agent_name.empty?
+      "#{agent_name}_#{pad_basename}_pad#{pad_num}_encrypted.txt"
+    else
+      "#{pad_basename}_pad#{pad_num}_encrypted.txt"
+    end
+  end
+  private_class_method :encrypted_filename
+
   def self.extract_agent_name_from_path(pad_path)
     normalized_path = File.expand_path(pad_path)
-    pads_dir = File.expand_path(File.join(Dir.home, "number_station", "pads"))
+    pads_dir = File.expand_path(NumberStation.pads_directory)
 
     if normalized_path.start_with?(pads_dir + File::SEPARATOR)
       relative_path = normalized_path.sub(pads_dir + File::SEPARATOR, "")

@@ -21,10 +21,30 @@
 
 require "json"
 require "number_station/otp"
+require "number_station/paths"
 
 module NumberStation
+  # Sender books use the date or legacy names. Delivery copies end in
+  # .agent.json and are visible to pad stats only.
+  def self.sender_pad_name?(basename)
+    basename.match?(/^(one_time_pad|[\w-]+)[_-]\d{4}-\d{2}-\d{2}(-\d{3})?\.json$/) ||
+      basename.match?(/^one_time_pad_\d+\.json$/) ||
+      basename.match?(/^[\w-]+_\d+\.json$/)
+  end
+
+  def self.agent_pad_name?(basename)
+    basename.match?(/^(one_time_pad|[\w-]+)[_-]\d{4}-\d{2}-\d{2}(-\d{3})?\.agent\.json$/)
+  end
+
+  def self.select_pad_files(pads_dir, include_agent: false)
+    Dir.glob(File.join(pads_dir, "*.json")).select do |file|
+      basename = File.basename(file)
+      sender_pad_name?(basename) || (include_agent && agent_pad_name?(basename))
+    end.sort
+  end
+
   def self.examine_pads(pads_directory = nil)
-    pads_dir = pads_directory || File.join(Dir.home, "number_station", "pads")
+    pads_dir = pads_directory || NumberStation.pads_directory
     
     unless Dir.exist?(pads_dir)
       NumberStation.log.warn "Pads directory does not exist: #{pads_dir}"
@@ -35,15 +55,7 @@ module NumberStation
     # - Old format: one_time_pad_XXXXX.json (random number)
     # - New format: agentname-YYYY-MM-DD.json or one_time_pad-YYYY-MM-DD.json (date-based)
     # - New format with counter: agentname-YYYY-MM-DD-001.json
-    pad_files = Dir.glob(File.join(pads_dir, "*.json")).select do |file|
-      basename = File.basename(file)
-      # Match old format: one_time_pad_XXXXX.json
-      # Match new format: agentname-YYYY-MM-DD.json or one_time_pad-YYYY-MM-DD.json
-      # Match new format with counter: agentname-YYYY-MM-DD-001.json
-      basename.match?(/^(one_time_pad|[\w-]+)[_-]\d{4}-\d{2}-\d{2}(-\d{3})?\.json$/) ||
-      basename.match?(/^one_time_pad_\d+\.json$/) ||
-      basename.match?(/^[\w-]+_\d+\.json$/)
-    end
+    pad_files = select_pad_files(pads_dir, include_agent: true)
     
     if pad_files.empty?
       NumberStation.log.info "No pad files found in #{pads_dir}"
@@ -56,9 +68,9 @@ module NumberStation
   def self.find_next_available_pad(pads_directory = nil, min_length = nil, require_unconsumed = true, agent_name = nil)
     # Determine pads directory based on agent name
     if agent_name && !agent_name.empty?
-      pads_dir = File.join(Dir.home, "number_station", "pads", agent_name)
+      pads_dir = File.join(NumberStation.pads_directory, agent_name)
     else
-      pads_dir = pads_directory || File.join(Dir.home, "number_station", "pads")
+      pads_dir = pads_directory || NumberStation.pads_directory
     end
     
     unless Dir.exist?(pads_dir)
@@ -70,15 +82,7 @@ module NumberStation
     # - Old format: one_time_pad_XXXXX.json (random number)
     # - New format: agentname-YYYY-MM-DD.json or one_time_pad-YYYY-MM-DD.json (date-based)
     # - New format with counter: agentname-YYYY-MM-DD-001.json
-    pad_files = Dir.glob(File.join(pads_dir, "*.json")).select do |file|
-      basename = File.basename(file)
-      # Match old format: one_time_pad_XXXXX.json
-      # Match new format: agentname-YYYY-MM-DD.json or one_time_pad-YYYY-MM-DD.json
-      # Match new format with counter: agentname-YYYY-MM-DD-001.json
-      basename.match?(/^(one_time_pad|[\w-]+)[_-]\d{4}-\d{2}-\d{2}(-\d{3})?\.json$/) ||
-      basename.match?(/^one_time_pad_\d+\.json$/) ||
-      basename.match?(/^[\w-]+_\d+\.json$/)
-    end
+    pad_files = select_pad_files(pads_dir)
     
     if pad_files.empty?
       error_msg = agent_name ? "No pad files found for agent '#{agent_name}' in #{pads_dir}" : "No pad files found in #{pads_dir}"
@@ -150,6 +154,9 @@ module NumberStation
     # Count unconsumed pads
     unconsumed_count = pads_hash.values.count { |pad| !pad["consumed"] }
     total_pads = pads_hash.size
+    numbers = pads_hash.keys.map(&:to_s).sort_by { |number| Integer(number, 10) }
+    unused_pages = numbers.reject { |number| pads_hash[number]["consumed"] }
+    consumed_pages = numbers.select { |number| pads_hash[number]["consumed"] }
     
     {
       filename: filename,
@@ -157,7 +164,9 @@ module NumberStation
       max_message_length: max_message_length,
       total_pads: total_pads,
       unconsumed_pads: unconsumed_count,
-      consumed_pads: total_pads - unconsumed_count
+      consumed_pads: total_pads - unconsumed_count,
+      unused_pages: unused_pages,
+      consumed_pages: consumed_pages
     }
   rescue StandardError => e
     NumberStation.log.error "Failed to examine pad file #{file_path}: #{e.message}"

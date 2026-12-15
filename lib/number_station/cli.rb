@@ -23,6 +23,7 @@ require 'thor'
 require 'fileutils'
 require 'date'
 require 'json'
+require 'number_station/paths'
 
 module NumberStation
   class Pad < Thor
@@ -69,7 +70,7 @@ module NumberStation
       agent_name = options[:name]
       
       if pad_path.nil? && agent_name
-        pad_path = File.join(Dir.home, "number_station", "pads", agent_name)
+        pad_path = File.join(NumberStation.pads_directory, agent_name)
         NumberStation.ensure_private_dir(pad_path)
         NumberStation.log.info "Created pad directory for agent: #{pad_path}"
       end
@@ -99,7 +100,7 @@ module NumberStation
     def stats
       ensure_config_loaded
       
-      pads_dir = options[:path] || File.join(Dir.home, "number_station", "pads")
+      pads_dir = options[:path] || NumberStation.pads_directory
       
       unless Dir.exist?(pads_dir)
         puts "Pads directory does not exist: #{pads_dir}"
@@ -423,21 +424,21 @@ module NumberStation
 
     desc "activate NAME", "Activate an agent"
     long_desc <<-ACTIVATE_AGENT_LONG_DESC
-    Activate an agent by name. Sets active status to true, optionally sets start_date, and resets end_date to null.
+    Activate an agent by name. Sets active status to true and keeps the agent active. --end-date stores the renewal date. Omit it to clear the end date.
     
     Parameters:
       NAME - The agent name (required)
     
     Options:
       --start-date DATE - Set the start date (defaults to today if not specified)
-    
-    When activating an agent, the end_date is automatically reset to null (clearing any previous end date).
+      --end-date DATE - Renewal date. Omit it to clear the end date. The agent stays active.
     
     Examples:
       number_station agents activate Shadow
-      number_station agents activate Shadow --start-date "2024-01-15"
+      number_station agents activate Shadow --start-date "2024-01-15" --end-date "2025-01-15"
     ACTIVATE_AGENT_LONG_DESC
     option :start_date, type: :string
+    option :end_date, type: :string
     def activate(name = nil)
       if name.nil? || name.empty?
         help("activate")
@@ -462,12 +463,16 @@ module NumberStation
       
       config_data["agent_list"][agent_index]["active"] = true
       config_data["agent_list"][agent_index]["start_date"] = options[:start_date] || Date.today.to_s
-      config_data["agent_list"][agent_index]["end_date"] = nil  # Reset end_date when reactivating
+      config_data["agent_list"][agent_index]["end_date"] = cli_renewal_date(
+        config_data["agent_list"][agent_index]["start_date"],
+        options[:end_date]
+      )
       
       # Save config
       NumberStation::ConfigReader.save_config(config_data)
       puts "Activated agent: #{name}"
       puts "  Start Date: #{config_data["agent_list"][agent_index]["start_date"]}"
+      puts "  End Date: #{config_data["agent_list"][agent_index]["end_date"] || "Not specified"}"
     end
 
     desc "deactivate NAME", "Deactivate an agent"
@@ -560,6 +565,18 @@ module NumberStation
     def ensure_config_loaded
       NumberStation::ConfigReader.read_config unless NumberStation.data
     end
+
+    def cli_renewal_date(start_text, end_date)
+      return nil if end_date.nil? || end_date.to_s.strip.empty?
+      unless start_text.to_s.match?(/\A\d{4}-\d{2}-\d{2}\z/) && end_date.to_s.match?(/\A\d{4}-\d{2}-\d{2}\z/)
+        raise Thor::Error, "Date must be YYYY-MM-DD."
+      end
+      finish = Date.iso8601(end_date)
+      raise Thor::Error, "End date must be on or after the start date." if finish < Date.iso8601(start_text)
+      finish.to_s
+    rescue Date::Error
+      raise Thor::Error, "Date must be YYYY-MM-DD."
+    end
   end
 
   class CLI < Thor
@@ -572,7 +589,7 @@ module NumberStation
     def create_config
       ensure_config_loaded
 
-      target_path = options[:path] || File.join(Dir.home, "number_station")
+      target_path = options[:path] || NumberStation.station_home
       FileUtils.mkdir_p(target_path)
 
       target_file = File.join(target_path, "conf.yaml")

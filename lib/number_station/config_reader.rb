@@ -22,6 +22,7 @@
 require 'yaml'
 require 'fileutils'
 require 'date'
+require 'number_station/paths'
 require 'number_station/resources'
 
 module NumberStation
@@ -32,8 +33,8 @@ module NumberStation
     end
 
     def self.user_config_path
-      yaml_path = File.join(Dir.home, "number_station", "conf.yaml")
-      json_path = File.join(Dir.home, "number_station", "conf.json")
+      yaml_path = File.join(NumberStation.station_home, "conf.yaml")
+      json_path = File.join(NumberStation.station_home, "conf.json")
       
       # Prefer YAML, but support JSON for backward compatibility
       return yaml_path if File.exist?(yaml_path)
@@ -72,13 +73,13 @@ module NumberStation
     end
 
     def self.setup_logger(level)
-      NumberStation.set_log(Logger.new(STDOUT))
+      NumberStation.set_log(Logger.new($stderr))
       NumberStation.log.level = level
     end
 
     def self.save_config(config_data = nil)
       config_data ||= NumberStation.data
-      config_path = user_config_path || File.join(Dir.home, "number_station", "conf.yaml")
+      config_path = user_config_path || File.join(NumberStation.station_home, "conf.yaml")
       
       # Ensure directory exists
       FileUtils.mkdir_p(File.dirname(config_path))

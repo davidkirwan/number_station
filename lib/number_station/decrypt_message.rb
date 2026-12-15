@@ -23,14 +23,14 @@ require "number_station/otp"
 require "number_station/pad_io"
 
 module NumberStation
-  def self.decrypt_message(message, pad_path, pad_num, message_file_path = nil)
+  def self.decrypt_message(message, pad_path, pad_num, message_file_path = nil, output_path: nil)
     pad_num = normalize_pad_num(pad_num)
     header_page, ciphertext, mac = parse_armored(message)
     unless header_page == pad_num
       raise ArgumentError, "Message is for page #{header_page}, not page #{pad_num}. The pad file was left unchanged."
     end
 
-    plain_bytes = update_pad(pad_path) do |pad_data|
+    update_pad(pad_path) do |pad_data|
       page = fetch_page(pad_data, pad_num)
       refuse_unused_key(page, pad_num)
       enc_key, mac_key = split_key(page["key"])
@@ -42,32 +42,36 @@ module NumberStation
         raise ArgumentError, "Authenticator does not match page #{pad_num}. The page was left unchanged."
       end
       plain = xor_bytes(ciphertext, enc_key)
+      plaintext = bytes_to_plaintext(plain)
+      write_decrypted_file(pad_num, plaintext, message_file_path, output_path: output_path)
       retire_page(page)
-      plain
+      plaintext
     end
-
-    plaintext = bytes_to_plaintext(plain_bytes)
-    write_decrypted_file(pad_num, plaintext, message_file_path)
-    plaintext
   end
 
-  def self.write_decrypted_file(pad_num, decrypted_content, message_file_path = nil)
-    unless message_file_path
+  def self.write_decrypted_file(pad_num, decrypted_content, message_file_path = nil, output_path: nil)
+    unless message_file_path || output_path
       NumberStation.log.debug "Decrypted message (not saving to file)"
       return
     end
 
-    encrypted_filename = File.basename(message_file_path)
-    filename = if encrypted_filename.match(/^(.+?)_(.+?)_pad(\d+)_encrypted\.txt$/)
-      "#{Regexp.last_match(1)}_#{Regexp.last_match(2)}_pad#{Regexp.last_match(3)}_decrypted.txt"
-    else
-      "pad#{pad_num}_decrypted.txt"
-    end
-
-    NumberStation.log.info "Writing decrypted message to file #{filename}"
-    atomic_write(filename, decrypted_content)
+    destination = output_path || decrypted_filename(pad_num, message_file_path)
+    NumberStation.log.info "Writing decrypted message to file #{destination}"
+    atomic_write(destination, decrypted_content)
+    destination
   rescue StandardError => e
     NumberStation.log.error "Failed to write decrypted file: #{e.message}"
     raise
   end
+
+  def self.decrypted_filename(pad_num, message_file_path)
+    encrypted_filename = File.basename(message_file_path)
+    name = if encrypted_filename.match(/^(.+?)_(.+?)_pad(\d+)_encrypted\.txt$/)
+      "#{Regexp.last_match(1)}_#{Regexp.last_match(2)}_pad#{Regexp.last_match(3)}_decrypted.txt"
+    else
+      "pad#{pad_num}_decrypted.txt"
+    end
+    File.join(File.dirname(message_file_path), name)
+  end
+  private_class_method :decrypted_filename
 end

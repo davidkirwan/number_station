@@ -45,7 +45,7 @@ module NumberStation
   def self.bytes_to_plaintext(bytes)
     text = bytes.dup.force_encoding(Encoding::UTF_8)
     unless text.valid_encoding?
-      raise ArgumentError, "Decrypted bytes are not valid UTF-8. The page key was destroyed because the authenticator matched."
+      raise ArgumentError, "Decrypted bytes are not valid UTF-8. The page was left unchanged."
     end
     text
   end

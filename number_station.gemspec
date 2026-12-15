@@ -43,12 +43,14 @@ Gem::Specification.new do |spec|
     shipped + %w[README.asciidoc COPYING.asciidoc CHANGELOG.asciidoc]
   end
   spec.bindir        = "bin"
-  spec.executables   = ["number_station"]
+  spec.executables   = ["number_station", "number_station-mcp"]
   spec.require_paths = ["lib"]
 
   spec.add_dependency "logger", ">= 1.4"
+  spec.add_dependency "mcp", "~> 1.0"
+  spec.add_dependency "puma", "~> 7.0"
+  spec.add_dependency "rack", "~> 3.1"
   spec.add_dependency "thor", "~> 1.5"
 
-  spec.add_development_dependency "rake", "~> 13.0"
   spec.add_development_dependency "minitest", ">= 5.0"
 end
