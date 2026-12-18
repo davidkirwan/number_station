@@ -1,0 +1,29 @@
+[Unit]
+Description=number_station MCP server (one-time-pad station tools)
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image=localhost/number-station-dev:latest
+ContainerName=number-station
+# Unauthenticated by design — loopback publish ONLY. Do not widen this.
+PublishPort=127.0.0.1:7777:7777
+# The live station: one-time-pad books and agent copies live in ~/number_station
+# (host) -> /station. Tool results reference /station paths. Never read the
+# books from here; that is the station's secret material.
+Volume=%h/number_station:/station:z
+Environment=NUMBER_STATION_HOME=/station
+# Dev-image workflow, mirroring `make mcp`: the repo at /work (bundle exec
+# context) and the named gem volume.
+Volume=%h/Downloads/repos/number_station:/work:z
+Volume=number-station-gems:/usr/local/rvm/gems:z
+# The image CMD is plain bash; run the MCP server instead. The image's CMD
+# ["bash"] lands as $0 of the -lc script — harmless.
+Entrypoint=["/bin/bash","-lc","bundle exec number_station-mcp --host 0.0.0.0 --port 7777"]
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

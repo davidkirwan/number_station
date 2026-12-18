@@ -13,7 +13,7 @@ GEM := pkg/number_station-$(VERSION).gem
 WORK = -v "$(CURDIR)":/work:z -v "$(GEM_VOLUME)":/usr/local/rvm/gems:z -w /work
 STATION_MOUNT = -v "$(STATION)":/station:z -e NUMBER_STATION_HOME=/station
 
-.PHONY: help test build install release clean version validate console image volume bundle shell mcp mcp-stdio
+.PHONY: help test build install release clean version validate console image volume bundle shell mcp mcp-stdio service
 .DEFAULT_GOAL := help
 
 GEM_CREDENTIALS := $(HOME)/.gem/credentials
@@ -27,6 +27,7 @@ help:
 		'make shell          Interactive shell in the image' \
 		'make mcp            Streamable HTTP on 127.0.0.1:$(PORT) (PORT= BIND=)' \
 		'make mcp-stdio      MCP on standard input, for one client' \
+		'make service         Install the rootless systemd (Quadlet) MCP service (loopback-only)' \
 		'make build          Build $(GEM)' \
 		'make install        Build the gem and install it into the image' \
 		'make release        Tag v$(VERSION), push the tag, and push the gem' \
@@ -62,6 +63,16 @@ mcp-stdio: volume
 	chmod 700 "$(STATION)"
 	podman run --rm -i $(WORK) $(STATION_MOUNT) "$(IMAGE)" \
 		bash -lc 'bundle exec number_station-mcp --stdio'
+
+service: ## Install/update the rootless systemd (Quadlet) service for the MCP server
+	@mkdir -p $(HOME)/.config/containers/systemd "$(STATION)"
+	@chmod 700 "$(STATION)"
+	@podman volume inspect $(GEM_VOLUME) >/dev/null 2>&1 || podman volume create $(GEM_VOLUME)
+	@podman image exists $(IMAGE) 2>/dev/null || $(MAKE) image
+	install -D -m 644 deploy/number-station.container $(HOME)/.config/containers/systemd/number-station.container
+	systemctl --user daemon-reload
+	systemctl --user start number-station.service
+	@echo "number-station.service installed and started — MCP on http://127.0.0.1:$(PORT)/mcp (loopback only)"
 
 build: clean volume
 	podman run --rm $(WORK) "$(IMAGE)" bash -lc 'mkdir -p pkg && gem build number_station.gemspec --output $(GEM)'

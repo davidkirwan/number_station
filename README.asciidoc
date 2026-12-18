@@ -219,6 +219,8 @@ Inside the container, `0.0.0.0` is what makes the published port reach the proce
 
 For a stdio client, `make mcp-stdio` keeps standard input open and does not publish a port.
 
+For an always-on server, `make service` installs the rootless systemd (Quadlet) unit from `deploy/number-station.container` and starts it. The unit mirrors `make mcp`: the same image, the repo at `/work`, the gem volume, `~/number_station` at `/station`, and a loopback-only publish on `7777`. It is a transient unit — never `systemctl enable` it; set up linger for a headless boot. `make mcp` and the service must not run at once (same port).
+
 That process stays quiet on standard output until a client writes JSON-RPC to it.
 
 `:z` lets Podman read the mounted directories under SELinux. After `make mcp` has stopped, put the home labels back on the checkout and the station directory:
